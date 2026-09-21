@@ -1,0 +1,3 @@
+interface:
+  display_name: "Shortest Path"
+  short_description: "Least new code, concepts, and deps that solve the task"

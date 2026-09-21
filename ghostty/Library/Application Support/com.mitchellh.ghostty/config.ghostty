@@ -1,0 +1,64 @@
+# Ghostty Configuration
+# Live location: ~/Library/Application Support/com.mitchellh.ghostty/config.ghostty
+# Managed by GNU Stow from ~/dotfiles/ghostty/ — edit either path, same file.
+# NOTE: on macOS Ghostty reads this path, NOT ~/.config/ghostty/config.
+
+# Tokyo Night Colors (matching your Neovim theme)
+background = 1a1b26
+foreground = c0caf5
+cursor-color = c0caf5
+background-opacity = 0.85
+selection-background = 33467c
+selection-foreground = c0caf5
+
+# Tokyo Night Color Palette
+palette = 0=#15161e
+palette = 1=#f7768e
+palette = 2=#9ece6a
+palette = 3=#e0af68
+palette = 4=#7aa2f7
+palette = 5=#bb9af7
+palette = 6=#7dcfff
+palette = 7=#a9b1d6
+palette = 8=#414868
+palette = 9=#f7768e
+palette = 10=#9ece6a
+palette = 11=#e0af68
+palette = 12=#7aa2f7
+palette = 13=#bb9af7
+palette = 14=#7dcfff
+palette = 15=#c0caf5
+
+# Font Configuration
+# Family name must match exactly what `ghostty +list-fonts` reports. The Nerd Font
+# cask registers as "JetBrainsMono Nerd Font Mono" — plain "JetBrains Mono" silently
+# falls back to the default monospace. Installed via Brewfile cask.
+font-family = JetBrainsMono Nerd Font Mono
+font-size = 14
+
+# Window Settings
+window-padding-x = 10
+window-padding-y = 10
+
+# Cursor
+cursor-style = block
+
+# Mouse
+mouse-hide-while-typing = true
+copy-on-select = true
+
+# Performance and behavior
+confirm-close-surface = false
+quit-after-last-window-closed = true
+
+# Basic keybindings
+keybind = cmd+c=copy_to_clipboard
+keybind = cmd+v=paste_from_clipboard
+keybind = cmd+plus=increase_font_size:1
+keybind = cmd+minus=decrease_font_size:1
+keybind = cmd+0=reset_font_size
+
+
+
+keybind = shift+enter=text:\x1b\r
+

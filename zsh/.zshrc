@@ -1,24 +1,19 @@
-# 8. Completions (Optimized)
+# 1. Completions
+# fpath must be extended BEFORE oh-my-zsh loads (it runs compinit itself, see
+# oh-my-zsh.sh). A manual compinit here used to run a second, redundant pass and missed
+# completions from omz-loaded plugins; omz now owns the single compinit call.
 fpath=($HOME/.local/share/zsh-completion/completions $fpath)
-autoload -Uz compinit
-if [[ -n ${ZDOTDIR:-$HOME}/.zcompdump(#qN.m-1) ]]; then
-  compinit -C
-else
-  compinit
-fi
 ZSH_THEME="robbyrussell"
 
 # 2. Path & Environment (Consolidated)
 typeset -U path  # Prevents PATH from getting duplicate entries
-path=(
-  "/opt/homebrew/opt/llvm/bin"
-  "/Library/TeX/texbin"
-  "$HOME/.local/bin"
-  "$HOME/Library/Python/3.10/bin"
-  "$HOME/.opencode/bin"
-  "$HOME/.bun/bin"
-  $path
-)
+# Only add dirs that exist — every entry below was verified present. Stale entries
+# (llvm, TeX, Python 3.10, .opencode) were removed; re-add with the same guard if you
+# install those. The loop keeps a missing dir from silently bloating PATH.
+for _p in "$HOME/.local/bin" "$HOME/.bun/bin"; do
+  [[ -d "$_p" ]] && path=("$_p" $path)
+done
+unset _p
 export PATH
 export ZSH="$HOME/.oh-my-zsh"
 export NVM_DIR="$HOME/.nvm"
@@ -40,16 +35,16 @@ export VISUAL="nvim"
 # 4. Plugins (Removed 'z' since you use 'zoxide')
 plugins=(
     git zsh-autosuggestions zsh-syntax-highlighting 
-    zsh-history-substring-search sudo extract dirhistory macos
+    history-substring-search sudo extract dirhistory macos
 )
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=#8a8a8a,bold"
 source $ZSH/oh-my-zsh.sh
 
 # 5. Tool Initializations (Late loading improves speed)
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
-eval "$(zoxide init zsh)"
-eval $(thefuck --alias)
-[[ -r "/opt/homebrew/opt/mcfly/mcfly.zsh" ]] && source "/opt/homebrew/opt/mcfly/mcfly.zsh"
+command -v zoxide  >/dev/null && eval "$(zoxide init zsh)"
+command -v thefuck >/dev/null && eval "$(thefuck --alias)"
+command -v mcfly >/dev/null && eval "$(mcfly init zsh)"   # modern mcfly: no mcfly.zsh file ships
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 [ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"
 
@@ -99,6 +94,6 @@ fo() {
 
 
 # Added by Antigravity CLI installer (path already in main path block)
-# export PATH="/Users/sumanth/.local/bin:$PATH"  # deduped
+# export PATH="$HOME/.local/bin:$PATH"  # deduped
 
 if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi

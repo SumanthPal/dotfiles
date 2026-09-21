@@ -1,1 +1,5 @@
-source /Users/sumanth/.local/share/bash-completion/completions/avalanche.sh # avalanche completion
+# Guarded: this file is NOT present on this machine and the Avalanche CLI is in neither
+# the Brewfile nor its out-of-band checklist. Unguarded, `source` of a missing file
+# errors on every bash shell once the bash-completion formula is installed.
+[[ -r "$HOME/.local/share/bash-completion/completions/avalanche.sh" ]] \
+  && source "$HOME/.local/share/bash-completion/completions/avalanche.sh"
