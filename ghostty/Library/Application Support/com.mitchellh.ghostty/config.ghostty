@@ -47,6 +47,9 @@ cursor-style = block
 mouse-hide-while-typing = true
 copy-on-select = true
 
+# Left Option sends Alt (worktrunk picker, nvim, tmux). Right Option still types accents.
+macos-option-as-alt = left
+
 # Performance and behavior
 confirm-close-surface = false
 quit-after-last-window-closed = true

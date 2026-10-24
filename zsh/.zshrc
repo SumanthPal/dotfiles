@@ -3,6 +3,7 @@
 # oh-my-zsh.sh). A manual compinit here used to run a second, redundant pass and missed
 # completions from omz-loaded plugins; omz now owns the single compinit call.
 fpath=($HOME/.local/share/zsh-completion/completions $fpath)
+fpath=($HOME/.grok/completions/zsh $fpath)
 ZSH_THEME="robbyrussell"
 
 # 2. Path & Environment (Consolidated)
@@ -97,3 +98,6 @@ fo() {
 # export PATH="$HOME/.local/bin:$PATH"  # deduped
 
 if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
+
+# grok CLI. Completions are added to fpath in section 1.
+export PATH="$HOME/.grok/bin:$PATH"
