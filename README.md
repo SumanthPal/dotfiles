@@ -29,7 +29,7 @@ cd ~/dotfiles && ./install.sh          # installs brew deps, stows, tpm, oh-my-z
 brew bundle --file=Brewfile
 mkdir -p ~/.agents/skills ~/.config   # REQUIRED: stow folds a whole dir into one
                                      # symlink if the target does not exist yet
-stow -t ~ zsh bash git vim tmux agents herdr nvim ghostty
+stow -t ~ zsh bash git vim tmux agents nvim ghostty
 git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm  # then tmux → prefix+I
 ```
 
@@ -44,8 +44,7 @@ Secrets: copy `zsh/.zshenv.local.example` → `zsh/.zshenv.local` (or `~/.zshenv
 | `git` | `.gitconfig`, `.gitignore_global` |
 | `vim` | `.vimrc` |
 | `tmux` | `.tmux.conf` only. Plugins are not tracked — on a fresh machine run `git clone https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm`, then prefix+I inside tmux. |
-| `agents` | `AGENTS.md` → `~/AGENTS.md` (shared AI-harness rules), plus `.agents/skills/` → `~/.agents/skills/` (`grilling`, `grill-me`, `wait-what`, `shortest-path`). Other skills there are installed out of band and untracked. Note: `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` currently include only `RTK.md`, **not** `AGENTS.md` — see the wiring section in `agents/AGENTS.md`. |
-| `herdr` | `.config/herdr/config.toml` (plugins.json/session.json/logs gitignored — runtime state) |
+| `agents` | `AGENTS.md` → `~/AGENTS.md` (shared AI-harness rules), plus `.agents/skills/` → `~/.agents/skills/` (`grilling`, `wait-what`, `shortest-path`). Note: `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` do **not** include `AGENTS.md` — see the wiring section in `agents/AGENTS.md`. |
 | `ghostty` | `Library/Application Support/com.mitchellh.ghostty/config.ghostty` — macOS Ghostty reads this path, **not** `~/.config/ghostty/config`. Font comes from the `font-jetbrains-mono-nerd-font` cask in the Brewfile; the family name must be `JetBrainsMono Nerd Font Mono` exactly or Ghostty silently falls back. |
 | `nvim` | `.config/nvim` — git **submodule** of [SumanthPal/nvim-dotfiles](https://github.com/SumanthPal/nvim-dotfiles); clone with `git clone --recurse-submodules` |
 
@@ -87,7 +86,7 @@ Note: `brew bundle check` reports *outdated* formulas as unmet dependencies, so 
 fail even when everything listed is installed. Run `brew upgrade` first if you want a
 clean check.
 
-Tools installed outside brew (`herdr`, `bun`, `ccstatusline`, oh-my-zsh, tpm) are listed
+Tools installed outside brew (`bun`, oh-my-zsh, tpm) are listed
 as comments at the bottom of the Brewfile as a fresh-machine checklist.
 
 ## Adding a new dotfile

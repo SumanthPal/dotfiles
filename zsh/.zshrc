@@ -8,24 +8,19 @@ ZSH_THEME="robbyrussell"
 
 # 2. Path & Environment (Consolidated)
 typeset -U path  # Prevents PATH from getting duplicate entries
-# Only add dirs that exist — every entry below was verified present. Stale entries
-# (llvm, TeX, Python 3.10, .opencode) were removed; re-add with the same guard if you
-# install those. The loop keeps a missing dir from silently bloating PATH.
-for _p in "$HOME/.local/bin" "$HOME/.bun/bin"; do
+# Prepend only dirs that exist. Last entry lands at the front.
+# Result: ~/.grok/bin, ~/.bun/bin, ~/.local/bin, then brew/system.
+# ~/.cargo/bin comes from .zshenv and ends up behind these.
+# Secrets live in .zshenv (sourced for every zsh, including non-interactive).
+for _p in "$HOME/.local/bin" "$HOME/.bun/bin" "$HOME/.grok/bin"; do
   [[ -d "$_p" ]] && path=("$_p" $path)
 done
 unset _p
+# Drop entries whose directories are gone (stale /etc/paths.d, unmounted cryptex).
+path=(${^path}(N-/))
 export PATH
 export ZSH="$HOME/.oh-my-zsh"
-export NVM_DIR="$HOME/.nvm"
 export BUN_INSTALL="$HOME/.bun"
-# GOOGLE_VERTEX_* and other secrets → zsh/.zshenv.local (see .zshenv.local.example), not committed
-# Local secrets — not tracked (see zsh/.zshenv.local.example)
-if [[ -f "$HOME/.zshenv.local" ]]; then
-  source "$HOME/.zshenv.local"
-elif [[ -f "$HOME/dotfiles/zsh/.zshenv.local" ]]; then
-  source "$HOME/dotfiles/zsh/.zshenv.local"
-fi
 # 3. Zsh Options
 setopt AUTO_PUSHD PUSHD_IGNORE_DUPS PUSHD_SILENT AUTO_CD
 setopt APPEND_HISTORY SHARE_HISTORY HIST_EXPIRE_DUPS_FIRST 
@@ -46,7 +41,6 @@ source $ZSH/oh-my-zsh.sh
 command -v zoxide  >/dev/null && eval "$(zoxide init zsh)"
 command -v thefuck >/dev/null && eval "$(thefuck --alias)"
 command -v mcfly >/dev/null && eval "$(mcfly init zsh)"   # modern mcfly: no mcfly.zsh file ships
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 [ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"
 
 # 6. Aliases
@@ -71,6 +65,8 @@ alias ll="eza -la --icons --group-directories-first"
 alias lt="eza -T --icons --git-ignore"
 alias find="fd"
 alias cat="bat"
+alias lg="lazygit"
+alias icat="kitten icat"
 
 # 7. Custom Functions (The "Power User" stuff)
 
@@ -94,10 +90,4 @@ fo() {
 
 
 
-# Added by Antigravity CLI installer (path already in main path block)
-# export PATH="$HOME/.local/bin:$PATH"  # deduped
-
 if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
-
-# grok CLI. Completions are added to fpath in section 1.
-export PATH="$HOME/.grok/bin:$PATH"

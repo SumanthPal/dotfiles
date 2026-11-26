@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Patch the installed mcp-excalidraw-server for multi-agent use:
+#   GET/POST /api/agent-status  each agent's state, shown as pills in the page header (overlay script)
+#   GET/POST /api/claims        which agent owns which human mark, so only one agent answers it
+# Idempotent. Prints "patched" if it changed anything (server needs a restart), "ok" if already patched.
+# Re-run after reinstalling or upgrading the package; `board` runs it automatically.
+set -euo pipefail
+
+dist="$(npm root -g)/mcp-excalidraw-server/dist"
+server="$dist/server.js"; page="$dist/frontend/index.html"
+[[ -f "$server" && -f "$page" ]] || { echo "patch-canvas: mcp-excalidraw-server not installed" >&2; exit 1; }
+
+python3 -I - "$server" "$page" <<'EOF'
+import sys
+server, page = sys.argv[1], sys.argv[2]
+MARK = "/* agent-status patch */"
+changed = False
+
+s = open(server).read()
+if MARK not in s:
+    anchor = "app.get('/health'"
+    if anchor not in s:
+        sys.exit("patch-canvas: server.js layout changed; cannot find " + anchor)
+    route = MARK + """
+const __agentStatus = new Map();
+app.get('/api/agent-status', (req, res) => { res.json([...__agentStatus.values()]); });
+app.post('/api/agent-status', (req, res) => {
+    const { agent, state, text, color } = req.body || {};
+    if (typeof agent !== 'string' || !agent) return res.status(400).json({ error: 'agent required' });
+    if (state === 'clear') __agentStatus.delete(agent);
+    else __agentStatus.set(agent, { agent, state: String(state || ''), text: String(text || ''), color: String(color || '#868e96'), at: Date.now() });
+    res.json({ success: true });
+});
+"""
+    s = s.replace(anchor, route + anchor, 1)
+    open(server, "w").write(s)
+    changed = True
+
+# Claims: each human mark is handled by exactly one agent. Node handles one request at a time,
+# so check-and-set here is atomic. Persisted next to the canvas state when EXCALIDRAW_DATA_DIR is set.
+CLAIMS = "/* agent-claims patch */"
+if CLAIMS not in s:
+    anchor = "app.get('/health'"
+    block = CLAIMS + """
+import __claimsFs from 'fs';
+const __claimsFile = process.env.EXCALIDRAW_DATA_DIR ? path.join(process.env.EXCALIDRAW_DATA_DIR, 'agent-claims.json') : null;
+const __claims = new Map(Object.entries((() => { try { return __claimsFile ? JSON.parse(__claimsFs.readFileSync(__claimsFile, 'utf8')) : {}; } catch { return {}; } })()));
+const __CLAIM_TTL_MS = 10 * 60 * 1000; // an abandoned claim frees up after 10 minutes
+function __saveClaims() {
+    if (!__claimsFile) return;
+    try { __claimsFs.writeFileSync(__claimsFile, JSON.stringify(Object.fromEntries(__claims))); }
+    catch (e) { logger.warn('agent-claims: save failed'); }
+}
+app.get('/api/claims', (req, res) => { res.json(Object.fromEntries(__claims)); });
+app.post('/api/claims', (req, res) => {
+    const { mark, agent, action, text } = req.body || {};
+    if (typeof mark !== 'string' || typeof agent !== 'string' || !mark || !agent) {
+        return res.status(400).json({ success: false, error: 'mark and agent required' });
+    }
+    const cur = __claims.get(mark);
+    if (action === 'release') {
+        if (cur && cur.agent === agent) { __claims.delete(mark); __saveClaims(); }
+        return res.json({ success: true });
+    }
+    if (action === 'done') {
+        __claims.set(mark, { agent, state: 'done', text: text ?? null, at: Date.now() });
+        __saveClaims();
+        return res.json({ success: true });
+    }
+    const heldByOther = cur && cur.agent !== agent && (
+        (cur.state === 'claimed' && Date.now() - cur.at < __CLAIM_TTL_MS) ||
+        (cur.state === 'done' && (text ?? null) === cur.text));
+    if (heldByOther) return res.status(409).json({ success: false, taken_by: cur.agent, state: cur.state });
+    __claims.set(mark, { agent, state: 'claimed', text: text ?? null, at: Date.now() });
+    __saveClaims();
+    res.json({ success: true });
+});
+"""
+    s = s.replace(anchor, block + anchor, 1)
+    open(server, "w").write(s)
+    changed = True
+
+p = open(page).read()
+if MARK not in p:
+    script = "<script>" + MARK + """
+(function () {
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:8px;' +
+    'z-index:1000;pointer-events:none;font:13px -apple-system,BlinkMacSystemFont,sans-serif';
+  document.body.appendChild(box);
+  function ago(t) { var s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm'; }
+  function tick() {
+    fetch('/api/agent-status').then(function (r) { return r.json(); }).then(function (list) {
+      box.replaceChildren.apply(box, list.map(function (s) {
+        var pill = document.createElement('span');
+        var busy = s.state === 'working' || s.state === 'drawing' || s.state === 'custom';
+        pill.textContent = s.text + (busy ? ' · ' + ago(s.at) : '');
+        pill.style.cssText = 'padding:4px 12px;border-radius:999px;color:#fff;white-space:nowrap;background:' + s.color;
+        return pill;
+      }));
+    }).catch(function () {});
+  }
+  tick(); setInterval(tick, 1000);
+})();
+</script>
+"""
+    if "</body>" not in p:
+        sys.exit("patch-canvas: index.html has no </body>")
+    p = p.replace("</body>", script + "</body>", 1)
+    open(page, "w").write(p)
+    changed = True
+
+print("patched" if changed else "ok")
+EOF

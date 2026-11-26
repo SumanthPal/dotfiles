@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# board: run excalidraw-canvas against one board (a port), auto-starting it with durable state.
+#
+# Usage:
+#   board [-p PORT] <excalidraw-canvas command...>   e.g. board add f.json, board screenshot
+#   board [-p PORT] -a ME marks [--all]              human marks routed to ME that still need handling
+#                                                    (--all: every mark, with routing and claim status)
+#   board [-p PORT] -a ME watch [QUIET=6] [TIMEOUT=1800]
+#                                                    block until there is new work for ME, then print it
+#   board [-p PORT] -a ME claim|done|release <mark>  claim before acting (exit 1 if taken); done after
+# Routing: a mark starting "@name" goes to that agent; a mark inside an agent's frame goes to that
+# agent; anything else is open to all, and the first agent to claim it handles it.
+#   board [-p PORT] state <state> [detail]           show this agent's state in the canvas header bar
+#                                                    state: watching | working | drawing | idle | clear | <any text>
+#   board new                                        start a fresh board on a free port; prints {port,url}
+# Options: -p PORT (default $DRAW_PORT or 3000), -a AGENT name for status (default $DRAW_AGENT or "agent").
+# With -a, watch updates status itself: "watching" while waiting, "working" the moment the human edits.
+#
+# State lives in ~/.excalidraw/<port>.
+# Agent element ids contain a "." (e.g. claude.auth); anything without one was drawn by the human.
+set -euo pipefail
+
+port="${DRAW_PORT:-3000}"; agent="${DRAW_AGENT:-agent}"
+while [[ "${1:-}" == -[pa] ]]; do
+  case "$1" in -p) port="$2" ;; -a) agent="$2" ;; esac; shift 2
+done
+url="http://127.0.0.1:$port"
+
+running() { # port
+  EXPRESS_SERVER_URL="http://127.0.0.1:$1" EXCALIDRAW_NO_AUTOSTART=1 \
+    excalidraw-canvas status 2>/dev/null | jq -e '.running == true' >/dev/null
+}
+
+durable() { # port: running with its data dir (a plain CLI auto-start runs in-memory and shows an empty board)
+  EXPRESS_SERVER_URL="http://127.0.0.1:$1" EXCALIDRAW_NO_AUTOSTART=1 \
+    excalidraw-canvas status 2>/dev/null | jq -e '.durableStateEnabled == true' >/dev/null
+}
+
+stop_wait() { # port
+  EXPRESS_SERVER_URL="http://127.0.0.1:$1" excalidraw-canvas stop >/dev/null 2>&1 || true
+  for _ in $(seq 1 15); do running "$1" || return 0; sleep 1; done
+}
+
+ensure() { # port
+  # A fresh patch only takes effect after a restart; an in-memory server must be replaced.
+  if [[ "$("$(dirname "$0")/patch-canvas" 2>/dev/null || echo failed)" == patched ]] && running "$1"; then
+    stop_wait "$1"
+  fi
+  if running "$1" && ! durable "$1"; then stop_wait "$1"; fi
+  running "$1" && return
+  mkdir -p "$HOME/.excalidraw/$1"
+  PORT="$1" EXPRESS_SERVER_URL="http://127.0.0.1:$1" EXCALIDRAW_DATA_DIR="$HOME/.excalidraw/$1" \
+    excalidraw-canvas start >/dev/null 2>&1 || true
+  # A restart can take longer than the CLI's own 8s health wait; give it up to ~15s more.
+  for _ in $(seq 1 15); do running "$1" && return; sleep 1; done
+  echo "board: canvas on port $1 did not start" >&2; exit 3
+}
+
+set_status() { # state [detail]; shown as a pill in the canvas header bar (see patch-canvas)
+  local state="$1" detail="${2:-}" color text
+  case "$state" in
+    watching) color="#2f9e44"; text="$agent: your turn, mark anything" ;;
+    working)  color="#e67700"; text="$agent: saw your edit, working…" ;;
+    drawing)  color="#1971c2"; text="$agent: drawing" ;;
+    idle)     color="#868e96"; text="$agent: not watching" ;;
+    clear)    color=""; text="" ;;
+    *)        color="#7048e8"; text="$agent: $state"; state=custom ;;
+  esac
+  [[ -n "$detail" ]] && text="$text · $detail"
+  curl -sf -X POST "$url/api/agent-status" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg a "$agent" --arg s "$state" --arg t "$text" --arg c "$color" \
+          '{agent: $a, state: $s, text: $t, color: $c}')" >/dev/null \
+    || echo "board: header status unavailable (run patch-canvas, then restart the board)" >&2
+}
+
+all_marks() { # [--all]; the human's marks, routed and filtered for $agent
+  local claims
+  claims=$(curl -sf "$url/api/claims" || echo '{}')
+  EXPRESS_SERVER_URL="$url" excalidraw-canvas query | jq --arg me "$agent" --arg all "${1:-}" --argjson claims "$claims" '
+    def cx: .x + (.width // 0) / 2;
+    def cy: .y + (.height // 0) / 2;
+    def inside($f): (cx >= $f.x and cx <= $f.x + $f.width and cy >= $f.y and cy <= $f.y + $f.height);
+    [.[] | select(.isDeleted != true)]
+    | (map(select(.containerId != null) | {key: .containerId, value: .text}) | from_entries) as $labels
+    | [.[] | select(.id | contains(".") | not) | select(.containerId == null)] as $marks
+    | [.[] | select(.type == "frame" and (.id | contains(".")))] as $frames
+    | [.[] | select(.id | contains(".")) | select(.type != "arrow" and .type != "frame" and .containerId == null)] as $agent
+    | [ $marks[] as $m
+        | ($agent | map(. + {d: (((cx - ($m|cx)) | . * .) + ((cy - ($m|cy)) | . * .) | sqrt)}) | min_by(.d)) as $n
+        | ($m.text // "" | capture("^\\s*@(?<n>[A-Za-z0-9_-]+)").n // null) as $to
+        | ([$frames[] | select(. as $f | $m | inside($f))] | first | .id // null | if . then split(".")[0] else null end) as $owner
+        | ($claims[$m.id] // null) as $c
+        | (if $c == null then "new"
+           elif $c.state == "done" and $c.text == ($m.text // null) then "done"
+           elif $c.state == "claimed" and (now * 1000 - $c.at) < 600000 then "claimed"
+           else "new" end) as $status
+        | { id: $m.id, type: $m.type, text: ($m.text // $m.label.text // null),
+            from: ($m.startBinding.elementId // $m.start.id // null),
+            to: ($m.endBinding.elementId // $m.end.id // null),
+            near: ($n.id // null), near_label: ($labels[$n.id // ""] // $n.text // $n.name // null),
+            dist: (($n.d // 0) | floor),
+            addressed_to: $to, in_frame_of: $owner,
+            for_me: (if $to then $to == $me elif $owner then $owner == $me else true end),
+            status: $status, claimed_by: (if $status == "new" then null else $c.agent end) } ]
+    | if $all == "--all" then .
+      else map(select(.for_me and (.status == "new" or (.status == "claimed" and .claimed_by == $me)))) end'
+}
+
+case "${1:-}" in
+  "")
+    sed -n 2,22p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  state)
+    ensure "$port"; set_status "${2:?state required}" "${3:-}"; exit ;;
+  new)
+    p=3001
+    while lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; do p=$((p + 1)); done
+    ensure "$p"
+    echo "{\"port\":$p,\"url\":\"http://127.0.0.1:$p\"}"
+    exit ;;
+  watch)
+    # Block until the human changes the board, then print their marks and exit 0.
+    # Run it as a background task: its exit is what wakes the agent.
+    ensure "$port"
+    quiet="${2:-6}"; timeout="${3:-1800}"
+    sig() {
+      EXPRESS_SERVER_URL="http://127.0.0.1:$port" excalidraw-canvas query 2>/dev/null \
+        | jq -c '[.[] | select(.id | contains(".") | not) | [.id, .version, .isDeleted, .text, .x, .y, .width, .height, (.points // [] | length)] | tostring] | sort'
+    }
+    base=$(sig); start=$SECONDS
+    set_status watching
+    while true; do
+      sleep 1
+      (( SECONDS - start > timeout )) && { set_status idle; echo '{"timeout":true}'; exit 124; }
+      cur=$(sig); [[ "$cur" == "$base" ]] && continue
+      set_status working
+      # Changed: wait until the human pauses for $quiet seconds.
+      stable=0
+      while (( stable < quiet )); do
+        sleep 1; next=$(sig)
+        if [[ "$next" == "$cur" ]]; then stable=$((stable + 1)); else cur=$next; stable=0; fi
+      done
+      # Only wake this agent if there is work routed to it (not someone else's mark, not already done).
+      work=$(all_marks)
+      if [[ "$(jq length <<<"$work")" -gt 0 ]]; then echo "$work"; exit 0; fi
+      base=$cur; set_status watching
+    done ;;
+  marks)
+    ensure "$port"; all_marks "${2:-}"; exit ;;
+  claim|done|release)
+    # claim: take a mark before acting on it (exit 1 if another agent has it).
+    # done: record it as answered, so no agent picks it up again until its text changes.
+    ensure "$port"
+    [[ "$agent" == agent ]] && { echo "board: pass -a <your name> to $1" >&2; exit 2; }
+    mark="${2:?mark id required}"
+    text=$(EXPRESS_SERVER_URL="$url" excalidraw-canvas get "$mark" 2>/dev/null | jq '.text // null' || echo null)
+    out=$(curl -s -w '\n%{http_code}' -X POST "$url/api/claims" -H 'Content-Type: application/json' \
+      -d "$(jq -nc --arg m "$mark" --arg a "$agent" --arg act "$1" --argjson t "${text:-null}" \
+            '{mark: $m, agent: $a, action: $act, text: $t}')")
+    echo "${out%$'\n'*}"; [[ "${out##*$'\n'}" == 200 ]]; exit ;;
+esac
+
+ensure "$port"
+EXPRESS_SERVER_URL="http://127.0.0.1:$port" exec excalidraw-canvas "$@"

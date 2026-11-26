@@ -1,12 +1,5 @@
 .DS_Store
 tmux/.tmux/plugins/
-# herdr runtime state (mutated by herdr at runtime)
-herdr/.config/herdr/plugins.json
-herdr/.config/herdr/session.json
-herdr/.config/herdr/*.log
-herdr/.config/herdr/.plugins.lock
-herdr/.config/herdr/release-notes.json
-herdr/.config/herdr/plugins/
 # local secrets
 zsh/.zshenv.local
 *.local

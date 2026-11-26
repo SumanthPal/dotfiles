@@ -54,15 +54,10 @@ brew list stow &>/dev/null || brew install stow
 # tree-folds the whole directory into a single symlink at ~/.agents (or ~/.agents/skills),
 # and skills later installed out of band would be written inside the dotfiles repo.
 mkdir -p "$HOME/.agents/skills" "$HOME/.config"
-# herdr runtime files (plugins.json etc.) are gitignored; --adopt avoids conflicts if they exist pre-stow
-for pkg in zsh bash git vim tmux agents herdr nvim ghostty; do
+for pkg in zsh bash git vim tmux agents nvim ghostty; do
   if [[ -d "$pkg" ]]; then
     echo "  stow $pkg"
-    if [[ "$pkg" == "herdr" ]]; then
-      stow --adopt -t "$HOME" -R "$pkg" 2>&1 | sed 's/^/    /' || true
-    else
-      stow -t "$HOME" -R "$pkg" 2>&1 | sed 's/^/    /' || true
-    fi
+    stow -t "$HOME" -R "$pkg" 2>&1 | sed 's/^/    /' || true
   fi
 done
 
